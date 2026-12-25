@@ -21,17 +21,22 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Build ALVR OpenVR driver
+      - name: Install build dependencies
+        uses: crazy-max/ghaction-chocolatey@v1
+        with:
+          args: install zip unzip pkgconfiglite wixtoolset
+
+      - name: Build release streamer
         env:
           RUST_BACKTRACE: 1
-        run: cargo build -p alvr_server_openvr --release --locked
+        run: cargo xtask package-streamer --gpl --ci
 
       - name: Stage driver DLL
         shell: pwsh
         run: |
-          $source = "target/release/alvr_server_openvr.dll"
+          $source = "build/alvr_streamer_windows/bin/win64/driver_alvr_server.dll"
           if (!(Test-Path $source)) {
-            Get-ChildItem target -Recurse -Filter alvr_server_openvr.dll | Select-Object -ExpandProperty FullName
+            Get-ChildItem build -Recurse -Filter driver_alvr_server.dll | Select-Object -ExpandProperty FullName
             throw "Expected driver DLL was not produced at $source"
           }
           New-Item -ItemType Directory -Force build/pose-hold-output | Out-Null

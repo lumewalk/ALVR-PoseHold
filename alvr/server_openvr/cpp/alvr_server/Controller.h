@@ -30,6 +30,7 @@ private:
     // because submit_pose() also receives invalid poses when tracking is lost.
     vr::DriverPose_t m_lastHandPose {};
     bool m_hasLastHandPose = false;
+    bool m_handTrackerWasHeld = false;
     std::array<vr::VRBoneTransform_t, SKELETON_BONE_COUNT> m_lastHandSkeleton {};
     bool m_hasLastHandSkeleton = false;
     std::array<float, 4> m_lastFingerCurls {};

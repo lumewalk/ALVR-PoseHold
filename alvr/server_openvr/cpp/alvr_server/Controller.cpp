@@ -191,6 +191,7 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
     // change the disconnect/reconnect behavior of emulated Touch controllers.
     bool canHoldHand = enabledAsHandTracker && m_hasLastHandPose && m_hasLastHandSkeleton;
     bool holdPose = canHoldHand && controllerMotion == nullptr && handSkeleton == nullptr;
+    bool handTrackerRecovered = enabledAsHandTracker && hasCurrentSample && m_handTrackerWasHeld;
     bool enabled = roleMatches && (hasCurrentSample || canHoldHand);
 
     Debug(
@@ -216,6 +217,7 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
     if (holdPose) {
         // Preserve the last optical pose, but do not extrapolate motion while
         // the cameras cannot see the hand.
+        m_handTrackerWasHeld = true;
         pose = m_lastHandPose;
         pose.poseIsValid = true;
         pose.deviceIsConnected = true;
@@ -258,7 +260,7 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
         double linearVelocity[3] = { 0.0, 0.0, 0.0 };
         vr::HmdVector3d_t angularVelocity = { 0.0, 0.0, 0.0 };
 
-        if (handData.predictHandSkeleton && this->last_pose.poseIsValid) {
+        if (handData.predictHandSkeleton && this->last_pose.poseIsValid && !handTrackerRecovered) {
             double dt = ((double)targetTimestampNs - (double)m_poseTargetTimestampNs) / NS_PER_S;
 
             if (dt > 0.0) {
@@ -286,6 +288,7 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
     if (enabledAsHandTracker && hasCurrentSample && pose.poseIsValid) {
         m_lastHandPose = pose;
         m_hasLastHandPose = true;
+        m_handTrackerWasHeld = false;
     }
 
     this->submit_pose(pose);
