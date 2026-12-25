@@ -190,7 +190,7 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
     // Hold is deliberately limited to optical hand-tracker devices. Do not
     // change the disconnect/reconnect behavior of emulated Touch controllers.
     bool canHoldHand = enabledAsHandTracker && m_hasLastHandPose && m_hasLastHandSkeleton;
-    bool holdPose = canHoldHand && !hasCurrentSample;
+    bool holdPose = canHoldHand && controllerMotion == nullptr && handSkeleton == nullptr;
     bool enabled = roleMatches && (hasCurrentSample || canHoldHand);
 
     Debug(
@@ -396,7 +396,7 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
     } else if (!enabled) {
         // No valid optical sample has been seen yet, so there is nothing to hold.
         return false;
-    } else if (controllerMotion != nullptr) {
+    } else if (enabledAsController && controllerMotion != nullptr) {
         if (m_lastThumbTouch != m_currentThumbTouch) {
             m_thumbTouchAnimationProgress += 1.f / ANIMATION_FRAME_COUNT;
             if (m_thumbTouchAnimationProgress > 1.f) {
