@@ -3,6 +3,7 @@
 #include "ALVR-common/packet_types.h"
 #include "TrackedDevice.h"
 #include "openvr_driver_wrap.h"
+#include <array>
 #include <map>
 
 class Controller : public TrackedDevice {
@@ -23,7 +24,16 @@ private:
     vr::VRInputComponentHandle_t m_compSkeleton = vr::k_ulInvalidInputComponentHandle;
     vr::EVRSkeletalTrackingLevel m_skeletonLevel;
 
-    uint64_t m_poseTargetTimestampNs;
+    uint64_t m_poseTargetTimestampNs = 0;
+
+    // Last valid optical hand-tracking sample. Kept separately from last_pose,
+    // because submit_pose() also receives invalid poses when tracking is lost.
+    vr::DriverPose_t m_lastHandPose {};
+    bool m_hasLastHandPose = false;
+    std::array<vr::VRBoneTransform_t, SKELETON_BONE_COUNT> m_lastHandSkeleton {};
+    bool m_hasLastHandSkeleton = false;
+    std::array<float, 4> m_lastFingerCurls {};
+    bool m_hasLastFingerCurls = false;
 
     // These variables are used for controller hand animation
     // todo: move to rust
