@@ -110,7 +110,7 @@ void Controller::RegisterButton(uint64_t id) {
     Debug("Controller::RegisterButton deviceID=%llu", this->device_id);
 
     ButtonInfo buttonInfo;
-    if (device_id == HAND_LEFT_ID) {
+    if (device_id == HAND_LEFT_ID || device_id == HAND_TRACKER_LEFT_ID) {
         buttonInfo = LEFT_CONTROLLER_BUTTON_MAPPING[id];
     } else {
         buttonInfo = RIGHT_CONTROLLER_BUTTON_MAPPING[id];
@@ -184,13 +184,6 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
         && (device_id == HAND_TRACKER_LEFT_ID || device_id == HAND_TRACKER_RIGHT_ID);
     bool enabledAsController
         = !handData.isHandTracker && (device_id == HAND_LEFT_ID || device_id == HAND_RIGHT_ID);
-
-    // A configured hand-tracker device follows the optical skeleton only.
-    // ALVR can still provide a fallback controller motion at its default pose
-    // after optical tracking is lost; it must not override the cached hand pose.
-    if (enabledAsHandTracker) {
-        controllerMotion = nullptr;
-    }
 
     bool hasCurrentSample = controllerMotion != nullptr || handSkeleton != nullptr;
     bool roleMatches = enabledAsHandTracker || enabledAsController;
