@@ -166,7 +166,8 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                             },
                             // Keep the device role tied to the configured separate hand tracker.
                             // A fallback controller pose must not switch it to the controller device.
-                            isHandTracker: use_separate_hand_trackers && ffi_right_controller_motion.is_none(),
+                            isHandTracker: use_separate_hand_trackers
+                                && (ffi_left_hand_skeleton.is_some() || ffi_left_controller_motion.is_none()),
                             predictHandSkeleton: predict_hand_skeleton,
                         };
                         let ffi_right_hand_data = FfiHandData {
@@ -180,7 +181,8 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                             } else {
                                 ptr::null()
                             },
-                            isHandTracker: use_separate_hand_trackers,
+                            isHandTracker: use_separate_hand_trackers
+                                && (ffi_right_hand_skeleton.is_some() || ffi_right_controller_motion.is_none()),
                             predictHandSkeleton: predict_hand_skeleton,
                         };
 
