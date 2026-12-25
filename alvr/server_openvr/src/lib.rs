@@ -165,11 +165,10 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                                 ptr::null()
                             },
                             // This identifies which SteamVR device owns the hand.
-                            // Keep the role selected while optical tracking is
-                            // temporarily absent so the OpenVR driver can replay
-                            // the last valid pose and skeleton.
-                            isHandTracker: use_separate_hand_trackers
-                                && ffi_left_controller_motion.is_none(),
+                            // Keep the configured role stable through tracking loss;
+                            // controller motion can contain a fallback pose even when
+                            // the optical skeleton has disappeared.
+                            isHandTracker: use_separate_hand_trackers,
                             predictHandSkeleton: predict_hand_skeleton,
                         };
                         let ffi_right_hand_data = FfiHandData {
@@ -183,8 +182,7 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                             } else {
                                 ptr::null()
                             },
-                            isHandTracker: use_separate_hand_trackers
-                                && ffi_right_controller_motion.is_none(),
+                            isHandTracker: use_separate_hand_trackers,
                             predictHandSkeleton: predict_hand_skeleton,
                         };
 
