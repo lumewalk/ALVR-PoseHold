@@ -4,9 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [pose-hold]
-    paths:
-      - "alvr/server_openvr/cpp/alvr_server/**"
-      - ".github/workflows/pose-hold-windows.yml"
 
 env:
   CARGO_TERM_COLOR: always
