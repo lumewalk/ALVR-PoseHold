@@ -166,8 +166,7 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                             },
                             // Switch to the controller device only when OpenXR
                             // reports a valid controller pose.
-                            isHandTracker: use_separate_hand_trackers
-                                && ffi_left_controller_motion.is_none(),
+                            isHandTracker: use_separate_hand_trackers,
                             predictHandSkeleton: predict_hand_skeleton,
                         };
                         let ffi_right_hand_data = FfiHandData {
@@ -181,8 +180,7 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                             } else {
                                 ptr::null()
                             },
-                            isHandTracker: use_separate_hand_trackers
-                                && ffi_right_controller_motion.is_none(),
+                            isHandTracker: use_separate_hand_trackers,
                             predictHandSkeleton: predict_hand_skeleton,
                         };
 
