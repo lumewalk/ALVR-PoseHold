@@ -1,3 +1,5 @@
+pub const META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME: &str = "XR_META_touch_controller_plus";
+
 mod body_tracking_bd;
 mod body_tracking_fb;
 mod eye_gaze_interaction;

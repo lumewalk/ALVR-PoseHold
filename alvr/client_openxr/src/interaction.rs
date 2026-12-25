@@ -2,7 +2,8 @@ use crate::extra_extensions::MotionTrackerBD;
 use crate::{
     extra_extensions::{
         self, BodyJointSetBD, BodyTrackerBD, BodyTrackerFB, EyeTrackerSocial, FaceTracker2FB,
-        FaceTrackerPico, FacialTrackerHTC, MultimodalMeta, BODY_JOINT_LEFT_ELBOW_BD,
+        FaceTrackerPico, FacialTrackerHTC, MultimodalMeta,
+        META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME, BODY_JOINT_LEFT_ELBOW_BD,
         BODY_JOINT_LEFT_FOOT_BD, BODY_JOINT_LEFT_KNEE_BD, BODY_JOINT_PELVIS_BD,
         BODY_JOINT_RIGHT_ELBOW_BD, BODY_JOINT_RIGHT_FOOT_BD, BODY_JOINT_RIGHT_KNEE_BD,
         BODY_JOINT_SET_FULL_BODY_META, BODY_JOINT_SPINE3_BD, FULL_BODY_JOINT_COUNT_META,
@@ -22,6 +23,12 @@ use std::{collections::HashMap, time::Duration};
 use xr::SpaceLocationFlags;
 
 const IPD_CHANGE_EPS: f32 = 0.001;
+
+// Quest 3/3S Touch Plus controllers use the Meta-specific interaction profile.
+const META_TOUCH_PLUS_CONTROLLER_PROFILE_PATH: &str =
+    "/interaction_profiles/meta/touch_controller_plus";
+const META_TOUCH_PLUS_CONTROLLER_CORE_PROFILE_PATH: &str =
+    "/interaction_profiles/meta/touch_plus_controller";
 
 // Most OpenXR runtime, including Meta's one, do not follow perfectly the specification regarding
 // controller pose. The Z axis should point down through the center of the controller grip, the X
@@ -196,20 +203,39 @@ impl InteractionContext {
             xr::Binding::new(action, action.instance().string_to_path(path).unwrap())
         }
 
-        let controllers_profile_path = match platform {
-            p if p.is_quest() => QUEST_CONTROLLER_PROFILE_PATH, // todo: create new controller profile for quest pro and 3
-            Platform::PicoG3 => PICO_G3_CONTROLLER_PROFILE_PATH,
-            Platform::PicoNeo3 => PICO_NEO3_CONTROLLER_PROFILE_PATH,
-            Platform::Pico4Ultra => PICO4S_CONTROLLER_PROFILE_PATH,
-            Platform::Pico4 | Platform::Pico4Pro | Platform::Pico4Enterprise => {
-                PICO4_CONTROLLER_PROFILE_PATH
+        let is_quest_touch_plus_device = matches!(platform, Platform::Quest3 | Platform::Quest3S);
+        let touch_plus_extension_enabled = extra_extensions
+            .iter()
+            .any(|ext| ext == META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME);
+
+        let controllers_profile_path = if is_quest_touch_plus_device {
+            if touch_plus_extension_enabled {
+                META_TOUCH_PLUS_CONTROLLER_PROFILE_PATH
+            } else {
+                META_TOUCH_PLUS_CONTROLLER_CORE_PROFILE_PATH
             }
-            p if p.is_pico() => PICO4S_CONTROLLER_PROFILE_PATH,
-            p if p.is_vive() => FOCUS3_CONTROLLER_PROFILE_PATH,
-            p if p.is_yvr() => YVR_CONTROLLER_PROFILE_PATH,
-            _ => QUEST_CONTROLLER_PROFILE_PATH,
+        } else {
+            match platform {
+                p if p.is_quest() => QUEST_CONTROLLER_PROFILE_PATH, // todo: create new controller profile for quest pro
+                Platform::PicoG3 => PICO_G3_CONTROLLER_PROFILE_PATH,
+                Platform::PicoNeo3 => PICO_NEO3_CONTROLLER_PROFILE_PATH,
+                Platform::Pico4Ultra => PICO4S_CONTROLLER_PROFILE_PATH,
+                Platform::Pico4 | Platform::Pico4Pro | Platform::Pico4Enterprise => {
+                    PICO4_CONTROLLER_PROFILE_PATH
+                }
+                p if p.is_pico() => PICO4S_CONTROLLER_PROFILE_PATH,
+                p if p.is_vive() => FOCUS3_CONTROLLER_PROFILE_PATH,
+                p if p.is_yvr() => YVR_CONTROLLER_PROFILE_PATH,
+                _ => QUEST_CONTROLLER_PROFILE_PATH,
+            }
         };
-        let controllers_profile_id = alvr_common::hash_string(controllers_profile_path);
+
+        // The Touch Plus component paths match the Quest Touch paths, so reuse that button set.
+        let controllers_profile_id = if is_quest_touch_plus_device {
+            *QUEST_CONTROLLER_PROFILE_ID
+        } else {
+            alvr_common::hash_string(controllers_profile_path)
+        };
 
         // Create actions:
 
@@ -334,15 +360,28 @@ impl InteractionContext {
             ));
         }
 
-        // Apply bindings:
-        xr_instance
-            .suggest_interaction_profile_bindings(
-                xr_instance
-                    .string_to_path(controllers_profile_path)
-                    .unwrap(),
+        // Apply bindings. Quest 3/3S can expose Touch Plus through the original Meta
+        // extension profile path or its OpenXR 1.1 promoted path. Keep the legacy
+        // Oculus Touch profile as a compatibility fallback.
+        let mut controller_profile_paths = vec![controllers_profile_path];
+        if is_quest_touch_plus_device {
+            if touch_plus_extension_enabled {
+                controller_profile_paths.push(META_TOUCH_PLUS_CONTROLLER_CORE_PROFILE_PATH);
+            }
+            controller_profile_paths.push(QUEST_CONTROLLER_PROFILE_PATH);
+        }
+
+        let mut any_controller_profile_bound = false;
+        for profile_path in controller_profile_paths {
+            match xr_instance.suggest_interaction_profile_bindings(
+                xr_instance.string_to_path(profile_path).unwrap(),
                 &bindings,
-            )
-            .unwrap();
+            ) {
+                Ok(()) => any_controller_profile_bound = true,
+                Err(e) => warn!("Failed to register controller profile {profile_path}: {e}"),
+            }
+        }
+        assert!(any_controller_profile_bound, "Failed to register any controller interaction profile");
 
         // Pico headsets require calling get_system_properties to test for extensions, because all
         // extensions function pointers are available even if the feature is not supported by the
