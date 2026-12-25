@@ -1,0 +1,43 @@
+name: Build Pose Hold Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [pose-hold]
+    paths:
+      - "alvr/server_openvr/cpp/alvr_server/**"
+      - ".github/workflows/pose-hold-windows.yml"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - name: Configure git
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install packaging tools
+        uses: crazy-max/ghaction-chocolatey@v1
+        with:
+          args: install zip unzip pkgconfiglite wixtoolset
+
+      - name: Build ALVR Windows streamer
+        env:
+          RUST_BACKTRACE: 1
+        run: cargo xtask package-streamer --gpl --ci
+
+      - name: Upload Windows streamer
+        uses: actions/upload-artifact@v4
+        with:
+          name: alvr-pose-hold-windows
+          path: build/alvr_streamer_windows.zip
+          if-no-files-found: error
+          retention-days: 7
