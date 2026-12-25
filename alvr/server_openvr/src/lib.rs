@@ -164,8 +164,8 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                             } else {
                                 ptr::null()
                             },
-                            // Switch to the controller device only when OpenXR
-                            // reports a valid controller pose.
+                            // Keep the device role tied to the configured separate hand tracker.
+                            // A fallback controller pose must not switch it to the controller device.
                             isHandTracker: use_separate_hand_trackers,
                             predictHandSkeleton: predict_hand_skeleton,
                         };
