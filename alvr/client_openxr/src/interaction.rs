@@ -825,31 +825,34 @@ pub fn get_hand_data(
             .ok()
             .flatten()
         {
-            if joint_locations[0]
-                .location_flags
-                .contains(xr::SpaceLocationFlags::ORIENTATION_VALID)
-            {
+            // Some Meta runtimes may report the hand tracker as active while
+            // returning joints with invalid poses during occlusion. OpenXR
+            // requires valid position and orientation flags for every joint
+            // when a hand sample is active, so reject incomplete samples here.
+            let valid_flags = xr::SpaceLocationFlags::ORIENTATION_VALID
+                | xr::SpaceLocationFlags::POSITION_VALID;
+            let skeleton_valid = joint_locations
+                .iter()
+                .all(|joint| joint.location_flags.contains(valid_flags));
+
+            if skeleton_valid {
                 last_palm_pose.orientation =
                     crate::from_xr_quat(joint_locations[0].pose.orientation);
-            }
-
-            if joint_locations[0]
-                .location_flags
-                .contains(xr::SpaceLocationFlags::POSITION_VALID)
-            {
                 last_palm_pose.position = crate::from_xr_vec3(joint_locations[0].pose.position);
+
+                let mut joints: [_; 26] = joint_locations
+                    .iter()
+                    .map(|j| crate::from_xr_pose(j.pose))
+                    .collect::<Vec<_>>()
+                    .try_into()
+                    .unwrap();
+
+                joints[0] = *last_palm_pose;
+
+                Some(joints)
+            } else {
+                None
             }
-
-            let mut joints: [_; 26] = joint_locations
-                .iter()
-                .map(|j| crate::from_xr_pose(j.pose))
-                .collect::<Vec<_>>()
-                .try_into()
-                .unwrap();
-
-            joints[0] = *last_palm_pose;
-
-            Some(joints)
         } else {
             None
         }
