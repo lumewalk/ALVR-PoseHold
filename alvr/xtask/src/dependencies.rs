@@ -58,20 +58,16 @@ Cflags: -I${{includedir}}
 }
 
 pub fn prepare_ffmpeg_windows(deps_path: &Path) {
+    // Keep the 7.1 ABI expected by ALVR v20.14.1 and avoid the rolling
+    // `latest` alias, which no longer publishes a 7.1 archive.
+    const FFMPEG_BUILD: &str = "ffmpeg-n7.1.5-12-g1fdbca85aa-win64-gpl-shared-7.1";
     command::download_and_extract_zip(
-        &format!(
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/{}",
-            "ffmpeg-n7.1-latest-win64-gpl-shared-7.1.zip"
-        ),
+        "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-win64-gpl-shared-7.1.zip",
         deps_path,
     )
     .unwrap();
 
-    fs::rename(
-        deps_path.join("ffmpeg-n7.1-latest-win64-gpl-shared-7.1"),
-        deps_path.join("ffmpeg"),
-    )
-    .unwrap();
+    fs::rename(deps_path.join(FFMPEG_BUILD), deps_path.join("ffmpeg")).unwrap();
 }
 
 pub fn prepare_windows_deps(skip_admin_priv: bool) {
