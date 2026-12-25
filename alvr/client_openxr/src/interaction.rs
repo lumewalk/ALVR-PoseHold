@@ -27,8 +27,6 @@ const IPD_CHANGE_EPS: f32 = 0.001;
 // Quest 3/3S Touch Plus controllers use the Meta-specific interaction profile.
 const META_TOUCH_PLUS_CONTROLLER_PROFILE_PATH: &str =
     "/interaction_profiles/meta/touch_controller_plus";
-const META_TOUCH_PLUS_CONTROLLER_CORE_PROFILE_PATH: &str =
-    "/interaction_profiles/meta/touch_plus_controller";
 
 // Most OpenXR runtime, including Meta's one, do not follow perfectly the specification regarding
 // controller pose. The Z axis should point down through the center of the controller grip, the X
@@ -208,15 +206,14 @@ impl InteractionContext {
             .iter()
             .any(|ext| ext == META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME);
 
-        let controllers_profile_path = if is_quest_touch_plus_device {
-            if touch_plus_extension_enabled {
-                META_TOUCH_PLUS_CONTROLLER_PROFILE_PATH
-            } else {
-                META_TOUCH_PLUS_CONTROLLER_CORE_PROFILE_PATH
-            }
+        // Quest 3/3S use Meta's vendor profile when the runtime exposes the extension.
+        // Do not suggest the OpenXR 1.1 promoted path as a fallback: some Quest runtimes
+        // reject its component paths even though they are present in the 1.1 specification.
+        let controllers_profile_path = if is_quest_touch_plus_device && touch_plus_extension_enabled {
+            META_TOUCH_PLUS_CONTROLLER_PROFILE_PATH
         } else {
             match platform {
-                p if p.is_quest() => QUEST_CONTROLLER_PROFILE_PATH, // todo: create new controller profile for quest pro
+                p if p.is_quest() => QUEST_CONTROLLER_PROFILE_PATH, // legacy fallback when Touch Plus extension is unavailable
                 Platform::PicoG3 => PICO_G3_CONTROLLER_PROFILE_PATH,
                 Platform::PicoNeo3 => PICO_NEO3_CONTROLLER_PROFILE_PATH,
                 Platform::Pico4Ultra => PICO4S_CONTROLLER_PROFILE_PATH,
@@ -230,20 +227,29 @@ impl InteractionContext {
             }
         };
 
-        // The Touch Plus component paths match the Quest Touch paths, so reuse that button set.
         let controllers_profile_id = if is_quest_touch_plus_device {
             *QUEST_CONTROLLER_PROFILE_ID
         } else {
             alvr_common::hash_string(controllers_profile_path)
         };
 
-        // Create actions:
+        info!(
+            "Controller profile selection: platform={platform}, Touch Plus extension enabled={touch_plus_extension_enabled}, profile={controllers_profile_path}"
+        );
 
-        let mut button_actions = HashMap::new();
-        for button_id in &CONTROLLER_PROFILE_INFO
+        // Create actions. Touch Plus does not expose the legacy Y/B capacitive touch paths.
+        let mut controller_button_set = CONTROLLER_PROFILE_INFO
             .get(&controllers_profile_id)
             .unwrap()
             .button_set
+            .clone();
+        if is_quest_touch_plus_device {
+            controller_button_set.remove(&*LEFT_Y_TOUCH_ID);
+            controller_button_set.remove(&*RIGHT_B_TOUCH_ID);
+        }
+
+        let mut button_actions = HashMap::new();
+        for button_id in &controller_button_set
         {
             let info = BUTTON_INFO.get(button_id).unwrap();
 
@@ -360,28 +366,16 @@ impl InteractionContext {
             ));
         }
 
-        // Apply bindings. Quest 3/3S can expose Touch Plus through the original Meta
-        // extension profile path or its OpenXR 1.1 promoted path. Keep the legacy
-        // Oculus Touch profile as a compatibility fallback.
-        let mut controller_profile_paths = vec![controllers_profile_path];
-        if is_quest_touch_plus_device {
-            if touch_plus_extension_enabled {
-                controller_profile_paths.push(META_TOUCH_PLUS_CONTROLLER_CORE_PROFILE_PATH);
-            }
-            controller_profile_paths.push(QUEST_CONTROLLER_PROFILE_PATH);
-        }
-
-        let mut any_controller_profile_bound = false;
-        for profile_path in controller_profile_paths {
-            match xr_instance.suggest_interaction_profile_bindings(
-                xr_instance.string_to_path(profile_path).unwrap(),
+        // Apply bindings only to the selected controller profile.
+        xr_instance
+            .suggest_interaction_profile_bindings(
+                xr_instance.string_to_path(controllers_profile_path).unwrap(),
                 &bindings,
-            ) {
-                Ok(()) => any_controller_profile_bound = true,
-                Err(e) => warn!("Failed to register controller profile {profile_path}: {e}"),
-            }
-        }
-        assert!(any_controller_profile_bound, "Failed to register any controller interaction profile");
+            )
+            .unwrap_or_else(|e| {
+                panic!("Failed to register controller profile {controllers_profile_path}: {e}")
+            });
+        info!("Registered controller interaction profile {controllers_profile_path}");
 
         // Pico headsets require calling get_system_properties to test for extensions, because all
         // extensions function pointers are available even if the feature is not supported by the
