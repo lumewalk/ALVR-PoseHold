@@ -757,62 +757,59 @@ pub fn get_hand_data(
         .unwrap_or(false)
     {
         if let Ok((location, velocity)) = hand_source.grip_space.relate(reference_space, xr_time) {
-            let orientation_valid = location
-                .location_flags
-                .contains(xr::SpaceLocationFlags::ORIENTATION_VALID);
-            let position_valid = location
-                .location_flags
-                .contains(xr::SpaceLocationFlags::POSITION_VALID);
+            let pose_valid = location.location_flags.contains(
+                xr::SpaceLocationFlags::ORIENTATION_VALID
+                    | xr::SpaceLocationFlags::POSITION_VALID,
+            );
 
-            if orientation_valid {
+            if pose_valid {
                 last_controller_pose.orientation = crate::from_xr_quat(location.pose.orientation);
-            }
-
-            if position_valid {
                 last_controller_pose.position = crate::from_xr_vec3(location.pose.position);
-            }
 
-            let pose = *last_controller_pose * hand_source.pose_offset;
+                let pose = *last_controller_pose * hand_source.pose_offset;
 
-            let mut linear_velocity = crate::from_xr_vec3(velocity.linear_velocity);
-            let mut angular_velocity = crate::from_xr_vec3(velocity.angular_velocity);
+                let mut linear_velocity = crate::from_xr_vec3(velocity.linear_velocity);
+                let mut angular_velocity = crate::from_xr_vec3(velocity.angular_velocity);
 
-            // Some headsets use wrong frame of reference for linear and angular velocities.
-            if platform.is_pico() || platform.is_vive() {
-                let xr_future_time = crate::to_xr_time(future_time);
+                // Some headsets use wrong frame of reference for linear and angular velocities.
+                if platform.is_pico() || platform.is_vive() {
+                    let xr_future_time = crate::to_xr_time(future_time);
 
-                let maybe_future_location = hand_source
-                    .grip_space
-                    .locate(reference_space, xr_future_time);
+                    let maybe_future_location = hand_source
+                        .grip_space
+                        .locate(reference_space, xr_future_time);
 
-                if let Ok(future_location) = maybe_future_location {
-                    if future_location.location_flags.contains(
-                        xr::SpaceLocationFlags::ORIENTATION_VALID
-                            | xr::SpaceLocationFlags::POSITION_VALID,
-                    ) {
-                        let time_offset = future_time.saturating_sub(time);
+                    if let Ok(future_location) = maybe_future_location {
+                        if future_location.location_flags.contains(
+                            xr::SpaceLocationFlags::ORIENTATION_VALID
+                                | xr::SpaceLocationFlags::POSITION_VALID,
+                        ) {
+                            let time_offset = future_time.saturating_sub(time);
 
-                        if !time_offset.is_zero() {
-                            let time_offset_s = time_offset.as_secs_f32();
+                            if !time_offset.is_zero() {
+                                let time_offset_s = time_offset.as_secs_f32();
 
-                            linear_velocity = (crate::from_xr_vec3(future_location.pose.position)
-                                - last_controller_pose.position)
-                                / time_offset_s;
-                            angular_velocity =
-                                (crate::from_xr_quat(future_location.pose.orientation)
-                                    * last_controller_pose.orientation.inverse())
-                                .to_scaled_axis()
+                                linear_velocity = (crate::from_xr_vec3(future_location.pose.position)
+                                    - last_controller_pose.position)
                                     / time_offset_s;
+                                angular_velocity =
+                                    (crate::from_xr_quat(future_location.pose.orientation)
+                                        * last_controller_pose.orientation.inverse())
+                                    .to_scaled_axis()
+                                        / time_offset_s;
+                            }
                         }
                     }
                 }
-            }
 
-            Some(DeviceMotion {
-                pose,
-                linear_velocity,
-                angular_velocity,
-            })
+                Some(DeviceMotion {
+                    pose,
+                    linear_velocity,
+                    angular_velocity,
+                })
+            } else {
+                None
+            }
         } else {
             None
         }
