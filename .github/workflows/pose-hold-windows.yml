@@ -26,24 +26,30 @@ jobs:
         with:
           args: install zip unzip pkgconfiglite wixtoolset
 
-      - name: Build release streamer
+      - name: Prepare Windows dependencies
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
           RUST_BACKTRACE: 1
-        run: cargo xtask package-streamer --gpl --ci
+        run: cargo xtask prepare-deps --platform windows --ci
+
+      - name: Build OpenVR driver DLL
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          RUST_BACKTRACE: 1
+        run: cargo build -p alvr_server_openvr --profile distribution --locked --features gpl --target-dir "${{ github.workspace }}/target"
 
       - name: Stage driver DLL
         shell: pwsh
         run: |
-          $source = "build/alvr_streamer_windows/bin/win64/driver_alvr_server.dll"
+          $source = "target/distribution/alvr_server_openvr.dll"
           if (!(Test-Path $source)) {
-            Get-ChildItem build -Recurse -Filter driver_alvr_server.dll | Select-Object -ExpandProperty FullName
+            Get-ChildItem target -Recurse -Filter alvr_server_openvr.dll | Select-Object -ExpandProperty FullName
             throw "Expected driver DLL was not produced at $source"
           }
           New-Item -ItemType Directory -Force build/pose-hold-output | Out-Null
           Copy-Item $source build/pose-hold-output/driver_alvr_server.dll
-          if (Test-Path "target/release/alvr_server_openvr.pdb") {
-            Copy-Item "target/release/alvr_server_openvr.pdb" build/pose-hold-output/
+          if (Test-Path "target/distribution/alvr_server_openvr.pdb") {
+            Copy-Item "target/distribution/alvr_server_openvr.pdb" build/pose-hold-output/
           }
 
       - name: Upload driver DLL
