@@ -184,17 +184,23 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
         && (device_id == HAND_TRACKER_LEFT_ID || device_id == HAND_TRACKER_RIGHT_ID);
     bool enabledAsController
         = !handData.isHandTracker && (device_id == HAND_LEFT_ID || device_id == HAND_RIGHT_ID);
-    bool enabled = (controllerMotion != nullptr || handSkeleton != nullptr)
-        && (enabledAsHandTracker || enabledAsController);
+    bool hasCurrentSample = controllerMotion != nullptr || handSkeleton != nullptr;
+    bool roleMatches = enabledAsHandTracker || enabledAsController;
+
+    // Hold is deliberately limited to optical hand-tracker devices. Do not
+    // change the disconnect/reconnect behavior of emulated Touch controllers.
+    bool canHoldHand = enabledAsHandTracker && m_hasLastHandPose && m_hasLastHandSkeleton;
+    bool holdPose = canHoldHand && !hasCurrentSample;
+    bool enabled = roleMatches && (hasCurrentSample || canHoldHand);
 
     Debug(
-        "%s %s: enabled: %d, ctrl: %d, hand: %d",
-        (device_id == HAND_TRACKER_LEFT_ID || device_id == HAND_TRACKER_RIGHT_ID) ? "hand tracker"
-                                                                                  : "controller",
+        "%s %s: enabled: %d, ctrl: %d, hand: %d, hold: %d",
+        enabledAsHandTracker ? "hand tracker" : "controller",
         (device_id == HAND_TRACKER_LEFT_ID || device_id == HAND_LEFT_ID) ? "left" : "right",
         enabled,
         handData.controllerMotion != nullptr,
-        handData.handSkeleton != nullptr
+        handData.handSkeleton != nullptr,
+        holdPose
     );
 
     auto vr_driver_input = vr::VRDriverInput();
@@ -207,7 +213,20 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
     pose.qDriverFromHeadRotation = HmdQuaternion_Init(1, 0, 0, 0);
     pose.qWorldFromDriverRotation = HmdQuaternion_Init(1, 0, 0, 0);
 
-    if (controllerMotion != nullptr) {
+    if (holdPose) {
+        // Preserve the last optical pose, but do not extrapolate motion while
+        // the cameras cannot see the hand.
+        pose = m_lastHandPose;
+        pose.poseIsValid = true;
+        pose.deviceIsConnected = true;
+        pose.result = vr::TrackingResult_Running_OK;
+        pose.vecVelocity[0] = 0.0;
+        pose.vecVelocity[1] = 0.0;
+        pose.vecVelocity[2] = 0.0;
+        pose.vecAngularVelocity[0] = 0.0;
+        pose.vecAngularVelocity[1] = 0.0;
+        pose.vecAngularVelocity[2] = 0.0;
+    } else if (controllerMotion != nullptr) {
         auto m = controllerMotion;
 
         pose.qRotation = HmdQuaternion_Init(
@@ -234,8 +253,8 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
         pose.vecPosition[1] = p[1];
         pose.vecPosition[2] = p[2];
 
-        // If possible, use the last stored m_pose and timestamp
-        // to calculate the velocities of the current pose.
+        // If possible, use the last stored pose and timestamp to calculate
+        // the velocities of the current optical-hand sample.
         double linearVelocity[3] = { 0.0, 0.0, 0.0 };
         vr::HmdVector3d_t angularVelocity = { 0.0, 0.0, 0.0 };
 
@@ -262,54 +281,58 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
 
     pose.poseTimeOffset = predictionS;
 
-    this->submit_pose(pose);
+    // Cache only current, valid optical-hand samples. Never replace the cache
+    // with an invalid frame.
+    if (enabledAsHandTracker && hasCurrentSample && pose.poseIsValid) {
+        m_lastHandPose = pose;
+        m_hasLastHandPose = true;
+    }
 
+    this->submit_pose(pose);
     m_poseTargetTimestampNs = targetTimestampNs;
 
-    // Early return to skip updating the skeleton
-    if (!enabled) {
-        return false;
-    } else if (handSkeleton != nullptr) {
-        vr::VRBoneTransform_t boneTransform[SKELETON_BONE_COUNT] = {};
+    if (handSkeleton != nullptr) {
+        std::array<vr::VRBoneTransform_t, SKELETON_BONE_COUNT> boneTransforms {};
 
-        boneTransform[0].orientation.w = 1.0;
-        boneTransform[0].orientation.x = 0.0;
-        boneTransform[0].orientation.y = 0.0;
-        boneTransform[0].orientation.z = 0.0;
-        boneTransform[0].position.v[0] = 0.0;
-        boneTransform[0].position.v[1] = 0.0;
-        boneTransform[0].position.v[2] = 0.0;
-        boneTransform[0].position.v[3] = 1.0;
+        boneTransforms[0].orientation.w = 1.0;
+        boneTransforms[0].orientation.x = 0.0;
+        boneTransforms[0].orientation.y = 0.0;
+        boneTransforms[0].orientation.z = 0.0;
+        boneTransforms[0].position.v[0] = 0.0;
+        boneTransforms[0].position.v[1] = 0.0;
+        boneTransforms[0].position.v[2] = 0.0;
+        boneTransforms[0].position.v[3] = 1.0;
 
-        // NB: start from index 1 to skip the root bone
-        for (int j = 1; j < 31; j++) {
-            boneTransform[j].orientation.w = handSkeleton->jointRotations[j].w;
-            boneTransform[j].orientation.x = handSkeleton->jointRotations[j].x;
-            boneTransform[j].orientation.y = handSkeleton->jointRotations[j].y;
-            boneTransform[j].orientation.z = handSkeleton->jointRotations[j].z;
-            boneTransform[j].position.v[0] = handSkeleton->jointPositions[j][0];
-            boneTransform[j].position.v[1] = handSkeleton->jointPositions[j][1];
-            boneTransform[j].position.v[2] = handSkeleton->jointPositions[j][2];
-            boneTransform[j].position.v[3] = 1.0;
+        // NB: start from index 1 to skip the root bone.
+        for (int j = 1; j < SKELETON_BONE_COUNT; j++) {
+            boneTransforms[j].orientation.w = handSkeleton->jointRotations[j].w;
+            boneTransforms[j].orientation.x = handSkeleton->jointRotations[j].x;
+            boneTransforms[j].orientation.y = handSkeleton->jointRotations[j].y;
+            boneTransforms[j].orientation.z = handSkeleton->jointRotations[j].z;
+            boneTransforms[j].position.v[0] = handSkeleton->jointPositions[j][0];
+            boneTransforms[j].position.v[1] = handSkeleton->jointPositions[j][1];
+            boneTransforms[j].position.v[2] = handSkeleton->jointPositions[j][2];
+            boneTransforms[j].position.v[3] = 1.0;
+        }
+
+        if (enabledAsHandTracker) {
+            m_lastHandSkeleton = boneTransforms;
+            m_hasLastHandSkeleton = true;
         }
 
         vr_driver_input->UpdateSkeletonComponent(
             m_compSkeleton,
             vr::VRSkeletalMotionRange_WithController,
-            boneTransform,
+            boneTransforms.data(),
             SKELETON_BONE_COUNT
         );
         vr_driver_input->UpdateSkeletonComponent(
             m_compSkeleton,
             vr::VRSkeletalMotionRange_WithoutController,
-            boneTransform,
+            boneTransforms.data(),
             SKELETON_BONE_COUNT
         );
 
-        float rotThumb = (handSkeleton->jointRotations[2].z + handSkeleton->jointRotations[2].y
-                          + handSkeleton->jointRotations[3].z + handSkeleton->jointRotations[3].y
-                          + handSkeleton->jointRotations[4].z + handSkeleton->jointRotations[4].y)
-            * 0.67f;
         float rotIndex = (handSkeleton->jointRotations[7].z + handSkeleton->jointRotations[8].z
                           + handSkeleton->jointRotations[9].z)
             * 0.67f;
@@ -323,6 +346,11 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
                           + handSkeleton->jointRotations[24].z)
             * 0.67f;
 
+        if (enabledAsHandTracker) {
+            m_lastFingerCurls = { rotIndex, rotMiddle, rotRing, rotPinky };
+            m_hasLastFingerCurls = true;
+        }
+
         vr_driver_input->UpdateScalarComponent(
             m_buttonHandles[ALVR_INPUT_FINGER_INDEX], rotIndex, 0.0
         );
@@ -335,6 +363,39 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
         vr_driver_input->UpdateScalarComponent(
             m_buttonHandles[ALVR_INPUT_FINGER_PINKY], rotPinky, 0.0
         );
+    } else if (enabledAsHandTracker && m_hasLastHandSkeleton) {
+        // OpenVR skeletal input must keep receiving transforms while the
+        // optical hand is occluded. Replay the last complete hand pose.
+        vr_driver_input->UpdateSkeletonComponent(
+            m_compSkeleton,
+            vr::VRSkeletalMotionRange_WithController,
+            m_lastHandSkeleton.data(),
+            SKELETON_BONE_COUNT
+        );
+        vr_driver_input->UpdateSkeletonComponent(
+            m_compSkeleton,
+            vr::VRSkeletalMotionRange_WithoutController,
+            m_lastHandSkeleton.data(),
+            SKELETON_BONE_COUNT
+        );
+
+        if (m_hasLastFingerCurls) {
+            vr_driver_input->UpdateScalarComponent(
+                m_buttonHandles[ALVR_INPUT_FINGER_INDEX], m_lastFingerCurls[0], 0.0
+            );
+            vr_driver_input->UpdateScalarComponent(
+                m_buttonHandles[ALVR_INPUT_FINGER_MIDDLE], m_lastFingerCurls[1], 0.0
+            );
+            vr_driver_input->UpdateScalarComponent(
+                m_buttonHandles[ALVR_INPUT_FINGER_RING], m_lastFingerCurls[2], 0.0
+            );
+            vr_driver_input->UpdateScalarComponent(
+                m_buttonHandles[ALVR_INPUT_FINGER_PINKY], m_lastFingerCurls[3], 0.0
+            );
+        }
+    } else if (!enabled) {
+        // No valid optical sample has been seen yet, so there is nothing to hold.
+        return false;
     } else if (controllerMotion != nullptr) {
         if (m_lastThumbTouch != m_currentThumbTouch) {
             m_thumbTouchAnimationProgress += 1.f / ANIMATION_FRAME_COUNT;
@@ -389,12 +450,8 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
 
         vr::VRBoneTransform_t boneTransforms[SKELETON_BONE_COUNT];
 
-        // Perform whatever logic is necessary to convert your device's input into a
-        // skeletal pose, first to create a pose "With Controller", that is as close to the
-        // pose of the user's real hand as possible
         GetBoneTransform(true, boneTransforms);
 
-        // Then update the WithController pose on the component with those transforms
         vr::EVRInputError err = vr_driver_input->UpdateSkeletonComponent(
             m_compSkeleton,
             vr::VRSkeletalMotionRange_WithController,
@@ -402,13 +459,11 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
             SKELETON_BONE_COUNT
         );
         if (err != vr::VRInputError_None) {
-            // Handle failure case
-            Error("UpdateSkeletonComponentfailed.  Error: %i\n", err);
+            Error("UpdateSkeletonComponent failed. Error: %i\n", err);
         }
 
         GetBoneTransform(false, boneTransforms);
 
-        // Then update the WithoutController pose on the component
         err = vr_driver_input->UpdateSkeletonComponent(
             m_compSkeleton,
             vr::VRSkeletalMotionRange_WithoutController,
@@ -416,8 +471,7 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
             SKELETON_BONE_COUNT
         );
         if (err != vr::VRInputError_None) {
-            // Handle failure case
-            Error("UpdateSkeletonComponentfailed.  Error: %i\n", err);
+            Error("UpdateSkeletonComponent failed. Error: %i\n", err);
         }
     }
 
