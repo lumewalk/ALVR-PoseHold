@@ -59,3 +59,66 @@ jobs:
           path: build/pose-hold-output/*
           if-no-files-found: error
           retention-days: 7
+
+  build-android-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-32'
+
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26b
+
+      - name: Install cargo-apk
+        run: cargo install cargo-apk
+
+      - name: Download Khronos OpenXR loader for Quest
+        shell: bash
+        run: |
+          mkdir -p deps/android_openxr/arm64-v8a
+          curl --fail --silent --show-error --location \
+            "https://github.com/KhronosGroup/OpenXR-SDK-Source/releases/download/release-1.0.34/openxr_loader_for_android-1.0.34.aar" \
+            -o /tmp/openxr_loader_for_android-1.0.34.aar
+          unzip -p /tmp/openxr_loader_for_android-1.0.34.aar \
+            "prefab/modules/openxr_loader/libs/android.arm64-v8a/libopenxr_loader.so" \
+            > deps/android_openxr/arm64-v8a/libopenxr_loader.so
+          test -s deps/android_openxr/arm64-v8a/libopenxr_loader.so
+
+      - name: Build Android client
+        working-directory: ./alvr/client_openxr
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: cargo xtask build-client
+
+      - name: Verify OpenXR loader is packaged
+        shell: bash
+        run: |
+          unzip -l build/alvr_client_android/alvr_client_android.apk
+          unzip -l build/alvr_client_android/alvr_client_android.apk | grep -q "lib/arm64-v8a/libopenxr_loader.so"
+          unzip -l build/alvr_client_android/alvr_client_android.apk | grep -q "lib/arm64-v8a/libalvr_client_openxr.so"
+
+      - name: Upload Android client APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: alvr-pose-hold-client-android
+          path: build/alvr_client_android/alvr_client_android.apk
+          if-no-files-found: error
+          retention-days: 7
