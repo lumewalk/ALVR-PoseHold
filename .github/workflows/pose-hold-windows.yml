@@ -21,20 +21,15 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install packaging tools
-        uses: crazy-max/ghaction-chocolatey@v1
-        with:
-          args: install zip unzip pkgconfiglite wixtoolset
-
-      - name: Build ALVR Windows streamer
+      - name: Build ALVR Windows streamer (without bundled GPL FFmpeg)
         env:
           RUST_BACKTRACE: 1
-        run: cargo xtask package-streamer --gpl --ci
+        run: cargo xtask build-streamer --release
 
       - name: Upload Windows streamer
         uses: actions/upload-artifact@v4
         with:
           name: alvr-pose-hold-windows
-          path: build/alvr_streamer_windows.zip
+          path: build/alvr_streamer_windows/
           if-no-files-found: error
           retention-days: 7
