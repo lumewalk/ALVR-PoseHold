@@ -28,6 +28,7 @@ jobs:
 
       - name: Build release streamer
         env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
           RUST_BACKTRACE: 1
         run: cargo xtask package-streamer --gpl --ci
 
