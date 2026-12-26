@@ -1,90 +1,85 @@
-<p align="center"> <img width="500" src="resources/ALVR-Grey.svg"/> </p>
+# ALVR Pose Hold
 
-# ALVR - Air Light VR
+[![Build](https://github.com/lumewalk/ALVR-PoseHold/actions/workflows/pose-hold-windows.yml/badge.svg?branch=pose-hold)](https://github.com/lumewalk/ALVR-PoseHold/actions/workflows/pose-hold-windows.yml)
 
-[![badge-discord][]][link-discord] [![badge-matrix][]][link-matrix] [![badge-opencollective][]][link-opencollective]
+An experimental [ALVR](https://github.com/alvr-org/ALVR) fork focused on optical hand tracking continuity and Meta Quest Touch Plus controller support.
 
-Stream VR games from your PC to your headset via Wi-Fi.
-This is a fork of [ALVR](https://github.com/polygraphene/ALVR).
+**This is an independent community fork, not an official ALVR release.** It is currently developed and tested primarily on Meta Quest 3S with ALVR Server 20.14.1.
 
-### Direct download to the latest version:
-### [Windows Launcher](https://github.com/alvr-org/ALVR/releases/latest/download/alvr_launcher_windows.zip) | [Linux Launcher](https://github.com/alvr-org/ALVR/releases/latest/download/alvr_launcher_linux.tar.gz)
+## What this fork adds
+
+- **Pose Hold for optical hands.** Keeps the last valid tracked hand pose when fresh optical hand-joint data temporarily becomes unavailable, instead of allowing an invalid sample to pull the virtual hand away.
+- **Meta Quest Touch Plus controller support.** Adds the Touch Plus OpenXR interaction profile and controller input handling needed by the Quest 3S.
+- **Bidirectional hand/controller handoff.** Optical hand tracking and physical Touch Plus controllers can take over from one another.
+- **SteamVR Menu gesture.** The existing left thumb + little finger gesture invokes the Menu action. This mapping is intentionally left unchanged.
+
+These behaviors have been confirmed in a Quest 3S test setup. The current diagnostic build compiles successfully for both Windows and Android; test the exact build on your own setup before relying on it.
 
 ## Compatibility
 
-|          VR Headset          |                                        Support                                         |
-| :--------------------------: | :------------------------------------------------------------------------------------: |
-|       Apple Vision Pro       |    :heavy_check_mark: ([store link](https://apps.apple.com/app/alvr/id6479728026))     |
-|      Quest 1/2/3/3S/Pro      | :heavy_check_mark: ([store link](https://www.meta.com/experiences/7674846229245715) *) |
-|     Pico Neo 3/4/4 Ultra     |                                   :heavy_check_mark:                                   |
-|    Play For Dream YVR 1/2/MR |                                   :heavy_check_mark:                                   |
-| Vive Focus 3/Vision/XR Elite |                                   :heavy_check_mark:                                   |
-|           Lynx R1            |                                   :heavy_check_mark:                                   |
-|     PhoneVR (smartphone)     |     :heavy_check_mark: ** ([repo](https://github.com/PhoneVR-Developers/PhoneVR))      |
-|        Android/Monado        |                                      :warning: **                                      |
-|          Oculus Go           |                 :x: ([old repo](https://github.com/polygraphene/ALVR))                 |
+| Component | Status |
+| --- | --- |
+| Meta Quest 3S | Primary test device |
+| Meta Touch Plus controllers | Tested |
+| Optical hand tracking | Tested |
+| ALVR Server 20.14.1 | Target version |
+| SteamVR on Windows | Test environment |
+| Other Quest headsets / ALVR versions | Not yet verified |
 
-\* : ALVR for Quest 1 not available through the Meta store.  
-\** : Only works on some smartphones, not enough testing.  
+Do not assume that the Windows driver built for ALVR 20.14.1 is compatible with ALVR 21 nightly or other ALVR versions.
 
-|     PC OS      |                                    Support                                    |
-| :------------: | :---------------------------------------------------------------------------: |
-| Windows 10/11  | :heavy_check_mark: ([store link](https://store.steampowered.com/app/3312710)) |
-| Windows XP/7/8 |                                      :x:                                      |
-|     Linux      |                             :heavy_check_mark:***                             |
-|     macOS      |                                      :x:                                      |
+## Current known issue
 
-\*** : Linux support is still in beta. To be able to make audio work or run ALVR at all you may need advanced knowledge of your distro for debugging or building from source.
+**The video stream may stop completely when transitioning from the SteamVR environment into a game.** This is a separate, unresolved streaming issue; it is not a Pose Hold feature and is not fixed by the current build.
 
-### Requirements
+Additional client/server diagnostics have been added to help identify where the stream stops (network receive, decoder input/output, frame queue, or server send path). If you encounter this issue, please include the ALVR server log and the Android client log covering the transition into the game.
 
--   A supported standalone VR headset (see compatibility table above)
+## Downloads
 
--   SteamVR
+The latest successful CI build is available from [GitHub Actions run #33](https://github.com/lumewalk/ALVR-PoseHold/actions/runs/51887253792).
 
--   High-end gaming PC
-    -   See OS compatibility table above.
-    -   NVIDIA GPU that supports NVENC (1000 GTX Series or higher) (or with an AMD GPU that supports AMF VCE) with the latest driver.
-    -   Laptops with an onboard (Intel HD, AMD iGPU) and an additional dedicated GPU (NVidia GTX/RTX, AMD HD/R5/R7): you should assign the dedicated GPU or "high performance graphics adapter" to the applications ALVR, SteamVR for best performance and compatibility. (NVidia: Nvidia control panel->3d settings->application settings; AMD: similiar way)
+That run produces two artifacts:
 
--   802.11ac 5Ghz wireless or ethernet wired connection
-    -   It is recommended to use 802.11ac 5Ghz for the headset and ethernet for PC
-    -   You need to connect both the PC and the headset to same router (or use a routed connection as described [here](https://github.com/alvr-org/ALVR/wiki/ALVR-v14-and-Above))
+- `alvr-pose-hold-client-android` — Android client APK for Quest.
+- `alvr-pose-hold-driver-windows` — Windows OpenVR driver DLL.
 
-## Install
+**Actions artifacts are temporary build outputs, not permanent release downloads.** A tagged GitHub Release with attached binaries should be used for long-term distribution.
 
-Follow the installation guide [here](https://github.com/alvr-org/ALVR/wiki/Installation-guide).
+## Installation
 
-## Troubleshooting
+Use the Android client and Windows driver from the **same workflow run**. This build targets ALVR Server **20.14.1**.
 
--   Please check the [Troubleshooting](https://github.com/alvr-org/ALVR/wiki/Troubleshooting) page, and also [Linux Troubleshooting](https://github.com/alvr-org/ALVR/wiki/Linux-Troubleshooting) if applicable.
--   Configuration recommendations and information may be found [here](https://github.com/alvr-org/ALVR/wiki/Information-and-Recommendations)
+1. Install and launch the matching ALVR 20.14.1 Windows server. Close ALVR and SteamVR before replacing the driver.
+2. Back up the existing file `driver_alvr_server.dll` from the ALVR installation's `bin\win64` directory.
+3. Extract `alvr-pose-hold-driver-windows` and replace the server's `bin\win64\driver_alvr_server.dll` with the DLL from that artifact.
+4. Enable Quest developer mode and USB debugging, connect the headset, and verify that it appears in `adb devices`.
+5. Install the APK from `alvr-pose-hold-client-android`:
 
-## Uninstall
+   ```powershell
+   adb install -r .\alvr_client_android.apk
+   ```
 
-Open `ALVR Dashboard.exe`, go to `Installation` tab then press `Remove firewall rules`. Close ALVR window and delete the ALVR folder.
+6. Start ALVR Server and SteamVR, connect the Quest, and test hand tracking and controller handoff.
 
-## Build from source
+The Android package ID is `alvr.client.posehold` (app label: **ALVR Pose Hold**).
 
-You can follow the guide [here](https://github.com/alvr-org/ALVR/wiki/Building-From-Source).
+To roll back, close ALVR and restore the original DLL backup, then reinstall the previous Android client APK if needed.
 
-## License
+## Build
 
-ALVR is licensed under the [MIT License](LICENSE).
+The workflow in [`.github/workflows/pose-hold-windows.yml`](.github/workflows/pose-hold-windows.yml) builds the Android client APK and Windows driver as separate jobs and uploads both artifacts.
 
-## Privacy policy
+## Contributing and bug reports
 
-ALVR apps do not directly collect any kind of data.
+Bug reports are especially useful when they include:
 
-## Donate
+- Headset model and ALVR server version.
+- Whether the issue occurs in the SteamVR environment, in a game, or during the transition.
+- The exact steps to reproduce it.
+- ALVR server log and Android client log from the same test session.
 
-If you want to support this project you can make a donation to our [Open Source Collective account](https://opencollective.com/alvr).
+Please separate confirmed behavior from assumptions in reports. This fork is still experimental, and regressions are possible.
 
-You can also donate to the original author of ALVR using Paypal (polygraphene@gmail.com) or with bitcoin (1FCbmFVSjsmpnAj6oLx2EhnzQzzhyxTLEv).
+## License and upstream
 
-[badge-discord]: https://img.shields.io/discord/720612397580025886?style=for-the-badge&logo=discord&color=5865F2 "Join us on Discord"
-[link-discord]: https://discord.gg/ALVR
-[badge-matrix]: https://img.shields.io/static/v1?label=chat&message=%23alvr&style=for-the-badge&logo=matrix&color=blueviolet "Join us on Matrix"
-[link-matrix]: https://matrix.to/#/#alvr:ckie.dev?via=ckie.dev
-[badge-opencollective]: https://img.shields.io/opencollective/all/alvr?style=for-the-badge&logo=opencollective&color=79a3e6 "Donate"
-[link-opencollective]: https://opencollective.com/alvr
+This project is based on [ALVR](https://github.com/alvr-org/ALVR) and retains the MIT license and upstream copyright notices in [LICENSE](LICENSE). Changes in this fork are distributed under the repository's MIT license.
