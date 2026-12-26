@@ -528,6 +528,7 @@ fn stream_input_loop(
     let mut last_view_params = [ViewParams::default(); 2];
 
     let mut deadline = Instant::now();
+    let mut next_input_diagnostic = Instant::now();
     let frame_interval = Duration::from_secs_f32(1.0 / refresh_rate);
     while running.value() {
         let int_ctx = &*interaction_ctx.read();
@@ -545,6 +546,77 @@ fn stream_input_loop(
         };
 
         let target_time = now + core_ctx.get_total_prediction_offset();
+
+        // Temporary diagnostics for Quest Touch Plus controller handoff.
+        // This is read-only and does not alter tracking or button behavior.
+        if Instant::now() >= next_input_diagnostic {
+            next_input_diagnostic = Instant::now() + Duration::from_secs(2);
+
+            let xr_instance = xr_session.instance();
+            for (side, user_path, hand) in [
+                ("left", "/user/hand/left", &int_ctx.hands_interaction[0]),
+                ("right", "/user/hand/right", &int_ctx.hands_interaction[1]),
+            ] {
+                let profile = xr_instance
+                    .string_to_path(user_path)
+                    .and_then(|path| xr_session.current_interaction_profile(path))
+                    .and_then(|path| {
+                        if path == xr::Path::NULL {
+                            Ok("<none>".to_owned())
+                        } else {
+                            xr_instance.path_to_string(path)
+                        }
+                    })
+                    .unwrap_or_else(|e| format!("<error: {e}>"));
+
+                let grip_active = hand
+                    .grip_action
+                    .is_active(&xr_session, xr::Path::NULL)
+                    .map(|active| active.to_string())
+                    .unwrap_or_else(|e| format!("<error: {e}>"));
+
+                let grip_flags = hand
+                    .grip_space
+                    .relate(stage_reference_space, crate::to_xr_time(now))
+                    .map(|(location, _)| format!("{:?}", location.location_flags))
+                    .unwrap_or_else(|e| format!("<error: {e}>"));
+
+                alvr_common::info!(
+                    "Controller input diagnostic: side={side}, profile={profile}, grip_active={grip_active}, grip_flags={grip_flags}"
+                );
+            }
+
+            let mut active_button_actions = 0usize;
+            let mut pressed_button_actions = 0usize;
+            for action in int_ctx.button_actions.values() {
+                match action {
+                    interaction::ButtonAction::Binary(action) => {
+                        if let Ok(state) = action.state(&xr_session, xr::Path::NULL) {
+                            if state.is_active {
+                                active_button_actions += 1;
+                                if state.current_state {
+                                    pressed_button_actions += 1;
+                                }
+                            }
+                        }
+                    }
+                    interaction::ButtonAction::Scalar(action) => {
+                        if let Ok(state) = action.state(&xr_session, xr::Path::NULL) {
+                            if state.is_active {
+                                active_button_actions += 1;
+                                if state.current_state.abs() > 0.05 {
+                                    pressed_button_actions += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            alvr_common::info!(
+                "Controller input diagnostic: active_button_actions={active_button_actions}, pressed_button_actions={pressed_button_actions}"
+            );
+        }
 
         let Some((head_motion, local_views)) = interaction::get_head_data(
             &xr_session,
