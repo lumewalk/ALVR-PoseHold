@@ -531,6 +531,7 @@ fn stream_input_loop(
     let mut next_input_diagnostic = Instant::now();
     let frame_interval = Duration::from_secs_f32(1.0 / refresh_rate);
     while running.value() {
+        let input_diagnostic_due = Instant::now() >= next_input_diagnostic;
         let int_ctx = &*interaction_ctx.read();
         // Streaming related inputs are updated here. Make sure every input poll is done in this
         // thread
@@ -549,7 +550,7 @@ fn stream_input_loop(
 
         // Temporary diagnostics for Quest Touch Plus controller handoff.
         // This is read-only and does not alter tracking or button behavior.
-        if Instant::now() >= next_input_diagnostic {
+        if input_diagnostic_due {
             next_input_diagnostic = Instant::now() + Duration::from_secs(2);
 
             let xr_instance = xr_session.instance();
@@ -660,8 +661,46 @@ fn stream_input_loop(
             &mut last_palm_poses[1],
         );
 
-        // Note: When multimodal input is enabled, we are sure that when free hands are used
-        // (not holding controllers) the controller data is None.
+        let has_left_controller_motion = left_hand_motion.is_some();
+        let has_right_controller_motion = right_hand_motion.is_some();
+        let has_left_hand_skeleton = left_hand_skeleton.is_some();
+        let has_right_hand_skeleton = right_hand_skeleton.is_some();
+
+        // On Quest, optical hand joints can remain available while a physical
+        // controller is tracked. In non-multimodal mode the server treats a hand
+        // skeleton and controller motion as mutually exclusive and prefers the
+        // skeleton, which leaves the physical SteamVR controller inactive.
+        // Prefer a valid physical-controller pose; the optical skeleton resumes
+        // automatically when that pose is no longer available.
+        let left_hand_skeleton = if !int_ctx.multimodal_hands_enabled
+            && has_left_controller_motion
+        {
+            None
+        } else {
+            left_hand_skeleton
+        };
+        let right_hand_skeleton = if !int_ctx.multimodal_hands_enabled
+            && has_right_controller_motion
+        {
+            None
+        } else {
+            right_hand_skeleton
+        };
+
+        if input_diagnostic_due {
+            alvr_common::info!(
+                "Controller source diagnostic: multimodal={}, left_motion={}, left_skeleton={}, right_motion={}, right_skeleton={}",
+                int_ctx.multimodal_hands_enabled,
+                has_left_controller_motion,
+                has_left_hand_skeleton,
+                has_right_controller_motion,
+                has_right_hand_skeleton
+            );
+        }
+
+        // Send controller motion whenever it is the selected source. In
+        // non-multimodal mode the skeleton was cleared above when controller
+        // motion is valid, so the legacy server-side skeleton filter won't drop it.
         if int_ctx.multimodal_hands_enabled || left_hand_skeleton.is_none() {
             if let Some(motion) = left_hand_motion {
                 device_motions.push((*HAND_LEFT_ID, motion));
