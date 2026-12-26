@@ -872,7 +872,28 @@ fn connection_pipeline(
     let video_send_thread = thread::spawn({
         let client_hostname = client_hostname.clone();
         move || {
+            let mut next_diagnostic = Instant::now() + Duration::from_secs(2);
+            let mut sent_packets = 0u64;
+            let mut sent_bytes = 0u64;
+            let mut sent_idr = 0u64;
+            let mut send_errors = 0u64;
+
             while is_streaming(&client_hostname) {
+                if Instant::now() >= next_diagnostic {
+                    info!(
+                        "Server video network diagnostic: sent_packets={}, sent_bytes={}, sent_idr={}, send_errors={}",
+                        sent_packets,
+                        sent_bytes,
+                        sent_idr,
+                        send_errors
+                    );
+                    sent_packets = 0;
+                    sent_bytes = 0;
+                    sent_idr = 0;
+                    send_errors = 0;
+                    next_diagnostic = Instant::now() + Duration::from_secs(2);
+                }
+
                 let VideoPacket { header, payload } =
                     match video_channel_receiver.recv_timeout(STREAMING_RECV_TIMEOUT) {
                         Ok(packet) => packet,
@@ -880,12 +901,26 @@ fn connection_pipeline(
                         Err(RecvTimeoutError::Disconnected) => return,
                     };
 
+                let payload_len = payload.len() as u64;
+                let is_idr = header.is_idr;
                 let mut buffer = video_sender.get_buffer(&header).unwrap();
                 // todo: make encoder write to socket buffers directly to avoid copy
                 buffer
                     .get_range_mut(0, payload.len())
                     .copy_from_slice(&payload);
-                video_sender.send(buffer).ok();
+                match video_sender.send(buffer) {
+                    Ok(()) => {
+                        sent_packets += 1;
+                        sent_bytes += payload_len;
+                        if is_idr {
+                            sent_idr += 1;
+                        }
+                    }
+                    Err(e) => {
+                        send_errors += 1;
+                        warn!("Failed to send video packet to headset: {e:?}");
+                    }
+                }
             }
         }
     });

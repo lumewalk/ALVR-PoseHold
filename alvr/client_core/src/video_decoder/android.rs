@@ -21,9 +21,9 @@ use std::{
     ffi::c_void,
     ops::Deref,
     ptr,
-    sync::{Arc, Weak},
+    sync::{atomic::{AtomicU64, Ordering}, Arc, Weak},
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct FakeThreadSafe<T>(T);
@@ -39,6 +39,8 @@ impl<T> Deref for FakeThreadSafe<T> {
 }
 
 type SharedMediaCodec = Arc<FakeThreadSafe<MediaCodec>>;
+
+static IMAGE_READER_ACQUIRED_COUNT: AtomicU64 = AtomicU64::new(0);
 
 pub struct VideoDecoderSink {
     inner: Arc<Mutex<Option<SharedMediaCodec>>>,
@@ -91,6 +93,10 @@ pub struct VideoDecoderSource {
     image_queue: Arc<Mutex<VecDeque<QueuedImage>>>,
     config: VideoDecoderConfig,
     buffering_running_average: f32,
+    last_queue_diagnostic: Instant,
+    dequeued_frames_in_window: u64,
+    empty_polls_in_window: u64,
+    discarded_frames_in_window: u64,
 }
 
 unsafe impl Send for VideoDecoderSource {}
@@ -102,8 +108,9 @@ impl VideoDecoderSource {
 
         if let Some(queued_image) = image_queue_lock.front() {
             if queued_image.in_use {
-                // image is released and ready to be reused by the decoder
+                // The renderer finished using this image on the previous frame.
                 image_queue_lock.pop_front();
+                self.discarded_frames_in_window += 1;
             }
         }
 
@@ -113,10 +120,12 @@ impl VideoDecoderSource {
             + image_queue_lock.len() as f32 * (1. - self.config.buffering_history_weight);
         if self.buffering_running_average > self.config.max_buffering_frames as f32 {
             image_queue_lock.pop_front();
+            self.discarded_frames_in_window += 1;
         }
 
-        if let Some(queued_image) = image_queue_lock.front_mut() {
+        let frame = if let Some(queued_image) = image_queue_lock.front_mut() {
             queued_image.in_use = true;
+            self.dequeued_frames_in_window += 1;
 
             Some((
                 queued_image.timestamp,
@@ -128,10 +137,27 @@ impl VideoDecoderSource {
                     .cast(),
             ))
         } else {
-            // TODO: add back when implementing proper phase sync
-            //warn!("Video frame queue underflow!");
+            self.empty_polls_in_window += 1;
             None
+        };
+
+        if self.last_queue_diagnostic.elapsed() >= Duration::from_secs(2) {
+            info!(
+                "MediaCodec frame queue diagnostic: queued={}, dequeued={}, empty_polls={}, discarded={}, average_buffered={:.2}, max_buffering_frames={:.1}",
+                image_queue_lock.len(),
+                self.dequeued_frames_in_window,
+                self.empty_polls_in_window,
+                self.discarded_frames_in_window,
+                self.buffering_running_average,
+                self.config.max_buffering_frames
+            );
+            self.last_queue_diagnostic = Instant::now();
+            self.dequeued_frames_in_window = 0;
+            self.empty_polls_in_window = 0;
+            self.discarded_frames_in_window = 0;
         }
+
+        frame
     }
 }
 
@@ -214,6 +240,7 @@ fn decoder_lifecycle(
 
             match image_reader.acquire_next_image() {
                 Ok(AcquireResult::Image(image)) => {
+                    IMAGE_READER_ACQUIRED_COUNT.fetch_add(1, Ordering::Relaxed);
                     let timestamp = Duration::from_nanos(image.timestamp().unwrap() as u64);
 
                     if let Some(callback) = frame_result_callback.upgrade() {
@@ -297,6 +324,12 @@ fn decoder_lifecycle(
         }
     };
 
+    info!(
+        "MediaCodec decoder started: codec={:?}, forced_software={}",
+        config.codec,
+        config.force_software_decoder
+    );
+
     let decoder = Arc::new(FakeThreadSafe(decoder));
 
     {
@@ -308,9 +341,15 @@ fn decoder_lifecycle(
     }
 
     let mut error_counter = 0;
+    let mut output_buffers_released = 0u64;
+    let mut empty_output_polls = 0u64;
+    let mut last_image_reader_count = 0u64;
+    let mut next_output_diagnostic = Instant::now() + Duration::from_secs(2);
     while running.value() {
         match decoder.dequeue_output_buffer(Duration::from_millis(1)) {
             Ok(DequeuedOutputBufferInfoResult::Buffer(buffer)) => {
+                output_buffers_released += 1;
+
                 // The buffer timestamp is actually nanoseconds
                 let presentation_time_ns = buffer.info().presentation_time_us();
 
@@ -319,7 +358,9 @@ fn decoder_lifecycle(
                     error!("Decoder dequeue error: {e}");
                 }
             }
-            Ok(DequeuedOutputBufferInfoResult::TryAgainLater) => continue,
+            Ok(DequeuedOutputBufferInfoResult::TryAgainLater) => {
+                empty_output_polls += 1;
+            }
             Ok(i) => info!("Decoder dequeue event: {i:?}"),
             Err(e) => {
                 error!("Decoder dequeue error: {e}");
@@ -337,6 +378,22 @@ fn decoder_lifecycle(
         }
 
         error_counter = 0;
+
+        if Instant::now() >= next_output_diagnostic {
+            let current_image_reader_count =
+                IMAGE_READER_ACQUIRED_COUNT.load(Ordering::Relaxed);
+            info!(
+                "MediaCodec output diagnostic: released_buffers={}, empty_polls={}, image_reader_images={}, decoder_running={}",
+                output_buffers_released,
+                empty_output_polls,
+                current_image_reader_count.saturating_sub(last_image_reader_count),
+                running.value()
+            );
+            output_buffers_released = 0;
+            empty_output_polls = 0;
+            last_image_reader_count = current_image_reader_count;
+            next_output_diagnostic = Instant::now() + Duration::from_secs(2);
+        }
     }
 
     // Destroy all resources
@@ -354,6 +411,7 @@ pub fn video_decoder_split(
     frame_result_callback: impl Fn(Result<Duration>) + Send + Sync + 'static,
 ) -> Result<(VideoDecoderSink, VideoDecoderSource)> {
     let running = Arc::new(RelaxedAtomic::new(true));
+    IMAGE_READER_ACQUIRED_COUNT.store(0, Ordering::Relaxed);
     let decoder_sink = Arc::new(Mutex::new(None::<SharedMediaCodec>));
     let decoder_ready_notifier = Arc::new(Condvar::new());
     let image_queue = Arc::new(Mutex::new(VecDeque::<QueuedImage>::new()));
@@ -421,6 +479,10 @@ pub fn video_decoder_split(
         image_queue,
         config,
         buffering_running_average: 0.0,
+        last_queue_diagnostic: Instant::now(),
+        dequeued_frames_in_window: 0,
+        empty_polls_in_window: 0,
+        discarded_frames_in_window: 0,
     };
 
     Ok((sink, source))

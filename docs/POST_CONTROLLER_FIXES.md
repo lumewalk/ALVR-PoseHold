@@ -1,25 +1,23 @@
 # Follow-up tasks after physical controller fix
 
-These tasks are intentionally deferred until physical controller tracking and input work correctly on Quest 3S.
+The Quest 3S Touch Plus controller handoff and Pose Hold freeze are confirmed working. Preserve them throughout further work.
 
-## 1. Left-hand pinch to open SteamVR Dashboard
+## 1. Left-hand pinch for SteamVR Dashboard
 
-- [ ] Implement and test a left-hand pinch gesture that opens the SteamVR Dashboard.
-- Verify that the gesture is detected reliably with optical hand tracking.
-- Ensure it does not interfere with normal hand tracking, controller handoff, or Pose Hold.
-- Test in SteamVR and VRChat.
+- [x] Confirmed existing ALVR gesture: left thumb + little finger (pinky) invokes the Menu action.
+- Keep this mapping unchanged. Do not repurpose the left thumb + index pinch.
 
-## 2. Investigate and fix startup interference during decoding
+## 2. Video stream stops completely when launching a game
 
-- [ ] Investigate the visual/interference artifacts or disruptions reported during the first few seconds after entering a game.
-- The suspected area is the video decoding/stream startup path, but the root cause is not confirmed.
-- Capture logs and determine whether the issue is in decoding, frame delivery, stream initialization, or another part of the pipeline.
-- Implement a fix only after identifying the cause, then verify that the stream stabilizes cleanly when entering a game.
+- [ ] Diagnose why the picture disappears completely when a game is launched.
+- This is not a brief visual glitch or a short burst of decoding artifacts.
+- The issue has been observed twice. Restarting the ALVR client app on the headset is the only reported recovery.
+- Determine which stage stops: PC encoder output, server network send, headset packet reception, MediaCodec input/output, ImageReader queue, or OpenXR rendering.
+- Use time-windowed diagnostics to compare server NAL output/network sends with client packet reception, decoder input/output, and frame-queue consumption.
+- Implement a behavior change only after identifying the failing stage; then verify that the stream remains live through game launch and that recovery works without restarting the headset app.
 
 ## Current priority
 
-1. Finish fixing and validating physical Quest 3S Touch Plus controller tracking and button input.
-2. Implement the left-hand pinch gesture for the SteamVR Dashboard.
-3. Diagnose and fix the brief startup interference observed during game entry.
+1. Diagnose and fix the complete video-stream loss triggered by game launch.
+2. Re-test Pose Hold and bidirectional hand/controller switching after the video fix.
 
-Preserve the currently working optical hand tracking and Pose Hold freeze behavior throughout these changes.

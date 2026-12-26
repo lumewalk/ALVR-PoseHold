@@ -316,15 +316,57 @@ fn connection_pipeline(
         let ctx = Arc::clone(&ctx);
         move || {
             let mut stream_corrupted = true;
+            let mut next_diagnostic = Instant::now() + Duration::from_secs(2);
+            let mut received_packets = 0u64;
+            let mut received_bytes = 0u64;
+            let mut received_idr = 0u64;
+            let mut packet_loss_events = 0u64;
+            let mut decoder_accepted = 0u64;
+            let mut decoder_rejected = 0u64;
+            let mut waiting_for_idr = 0u64;
+
             while is_streaming(&ctx) {
+                if Instant::now() >= next_diagnostic {
+                    info!(
+                        "Client video receive diagnostic: packets={}, bytes={}, idr={}, packet_loss={}, decoder_accepted={}, decoder_rejected={}, waiting_for_idr={}, stream_corrupted={}",
+                        received_packets,
+                        received_bytes,
+                        received_idr,
+                        packet_loss_events,
+                        decoder_accepted,
+                        decoder_rejected,
+                        waiting_for_idr,
+                        stream_corrupted
+                    );
+                    received_packets = 0;
+                    received_bytes = 0;
+                    received_idr = 0;
+                    packet_loss_events = 0;
+                    decoder_accepted = 0;
+                    decoder_rejected = 0;
+                    waiting_for_idr = 0;
+                    next_diagnostic = Instant::now() + Duration::from_secs(2);
+                }
+
                 let data = match video_receiver.recv(STREAMING_RECV_TIMEOUT) {
                     Ok(data) => data,
                     Err(ConnectionError::TryAgain(_)) => continue,
                     Err(ConnectionError::Other(_)) => return,
                 };
                 let Ok((header, nal)) = data.get() else {
+                    warn!("Received malformed video packet");
                     return;
                 };
+
+                received_packets += 1;
+                received_bytes += nal.len() as u64;
+                if header.is_idr {
+                    received_idr += 1;
+                }
+                let packet_lost = data.had_packet_loss();
+                if packet_lost {
+                    packet_loss_events += 1;
+                }
 
                 if let Some(stats) = &mut *ctx.statistics_manager.lock() {
                     stats.report_video_packet_received(header.timestamp);
@@ -332,7 +374,7 @@ fn connection_pipeline(
 
                 if header.is_idr {
                     stream_corrupted = false;
-                } else if data.had_packet_loss() {
+                } else if packet_lost {
                     stream_corrupted = true;
                     if let Some(sender) = &mut *ctx.control_sender.lock() {
                         sender.send(&ClientControlPacket::RequestIdr).ok();
@@ -347,7 +389,10 @@ fn connection_pipeline(
                         .as_mut()
                         .is_some_and(|callback| callback(header.timestamp, nal));
 
-                    if !submitted {
+                    if submitted {
+                        decoder_accepted += 1;
+                    } else {
+                        decoder_rejected += 1;
                         stream_corrupted = true;
                         if let Some(sender) = &mut *ctx.control_sender.lock() {
                             sender.send(&ClientControlPacket::RequestIdr).ok();
@@ -355,6 +400,7 @@ fn connection_pipeline(
                         warn!("Dropped video packet. Reason: Decoder saturation")
                     }
                 } else {
+                    waiting_for_idr += 1;
                     if let Some(sender) = &mut *ctx.control_sender.lock() {
                         sender.send(&ClientControlPacket::RequestIdr).ok();
                     }

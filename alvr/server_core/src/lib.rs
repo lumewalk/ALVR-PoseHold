@@ -54,6 +54,9 @@ use tracking::TrackingManager;
 
 static FILESYSTEM_LAYOUT: OnceLock<afs::Layout> = OnceLock::new();
 
+static VIDEO_OUTPUT_DIAGNOSTICS: Lazy<Mutex<(Instant, u64, u64, u64)>> =
+    Lazy::new(|| Mutex::new((Instant::now(), 0, 0, 0)));
+
 // This is lazily initialized when initializing logging or ServerCoreContext. So FILESYSTEM_LAYOUT
 // needs to be initialized first using initialize_environment().
 // NB: this must remain a global because only one instance should exist for the whole application
@@ -362,6 +365,26 @@ impl ServerCoreContext {
 
     pub fn send_video_nal(&self, target_timestamp: Duration, nal_buffer: Vec<u8>, is_idr: bool) {
         dbg_server_core!("send_video_nal");
+
+        {
+            let mut diagnostic = VIDEO_OUTPUT_DIAGNOSTICS.lock();
+            diagnostic.1 += 1;
+            diagnostic.2 += u64::from(is_idr);
+            diagnostic.3 += nal_buffer.len() as u64;
+
+            if diagnostic.0.elapsed() >= Duration::from_secs(2) {
+                alvr_common::info!(
+                    "Server encoder output diagnostic: nals={}, idr={}, bytes={}",
+                    diagnostic.1,
+                    diagnostic.2,
+                    diagnostic.3
+                );
+                diagnostic.0 = Instant::now();
+                diagnostic.1 = 0;
+                diagnostic.2 = 0;
+                diagnostic.3 = 0;
+            }
+        }
 
         // start in the corrupts state, the client didn't receive the initial IDR yet.
         static STREAM_CORRUPTED: AtomicBool = AtomicBool::new(true);
