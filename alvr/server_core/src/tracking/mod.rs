@@ -31,7 +31,7 @@ use std::{
     collections::{HashMap, VecDeque},
     f32::consts::PI,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const DEG_TO_RAD: f32 = PI / 180.0;
@@ -350,6 +350,8 @@ pub fn tracking_loop(
         .into_option()
         .and_then(|config| VMCSink::new(config).ok());
 
+    let mut next_hand_input_diagnostic = Instant::now();
+
     while is_streaming() {
         let data = match tracking_receiver.recv(STREAMING_RECV_TIMEOUT) {
             Ok(tracking) => tracking,
@@ -361,6 +363,20 @@ pub fn tracking_loop(
         };
 
         let timestamp = tracking.target_timestamp;
+
+        if Instant::now() >= next_hand_input_diagnostic {
+            next_hand_input_diagnostic = Instant::now() + Duration::from_secs(2);
+            let left_motion = tracking.device_motions.iter().any(|(id, _)| *id == *HAND_LEFT_ID);
+            let right_motion = tracking.device_motions.iter().any(|(id, _)| *id == *HAND_RIGHT_ID);
+            alvr_common::info!(
+                "Server tracking packet diagnostic: multimodal_protocol={}, left_motion={}, left_skeleton={}, right_motion={}, right_skeleton={}",
+                multimodal_protocol,
+                left_motion,
+                tracking.hand_skeletons[0].is_some(),
+                right_motion,
+                tracking.hand_skeletons[1].is_some()
+            );
+        }
 
         if let Some(stats) = &mut *ctx.statistics_manager.write() {
             stats.report_tracking_received(timestamp);

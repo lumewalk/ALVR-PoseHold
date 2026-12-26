@@ -40,6 +40,7 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
         }
 
         let mut last_resync = Instant::now();
+        let mut next_controller_diagnostic = Instant::now();
         loop {
             let event = match events_receiver.recv_timeout(Duration::from_millis(5)) {
                 Ok(event) => event,
@@ -187,6 +188,21 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                                     || ffi_right_controller_motion.is_none()),
                             predictHandSkeleton: predict_hand_skeleton,
                         };
+
+                        if Instant::now() >= next_controller_diagnostic {
+                            next_controller_diagnostic = Instant::now() + Duration::from_secs(2);
+                            alvr_common::info!(
+                                "OpenVR hand routing diagnostic: tracked={}, separate_hand_trackers={}, left_motion={}, left_skeleton={}, left_is_hand_tracker={}, right_motion={}, right_skeleton={}, right_is_hand_tracker={}",
+                                tracked,
+                                use_separate_hand_trackers,
+                                ffi_left_controller_motion.is_some(),
+                                ffi_left_hand_skeleton.is_some(),
+                                ffi_left_hand_data.isHandTracker,
+                                ffi_right_controller_motion.is_some(),
+                                ffi_right_hand_skeleton.is_some(),
+                                ffi_right_hand_data.isHandTracker
+                            );
+                        }
 
                         let ffi_body_tracker_motions = if track_body {
                             tracking::BODY_TRACKER_IDS

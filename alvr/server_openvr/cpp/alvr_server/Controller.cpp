@@ -5,6 +5,7 @@
 #include "Utils.h"
 #include "include/openvr_math.h"
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <string_view>
 
@@ -196,6 +197,25 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
     bool holdPose = canHoldHand && controllerMotion == nullptr && handSkeleton == nullptr;
     bool handTrackerRecovered = enabledAsHandTracker && hasCurrentSample && m_handTrackerWasHeld;
     bool enabled = roleMatches && (hasCurrentSample || canHoldHand);
+
+    const auto nowMs = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()
+        ).count()
+    );
+    if (nowMs - m_lastPoseDiagnosticMs >= 2000) {
+        m_lastPoseDiagnosticMs = nowMs;
+        Info(
+            "OpenVR controller pose diagnostic: device_id=%llu, object_id=%u, is_hand_tracker=%d, controller_motion=%d, hand_skeleton=%d, role_matches=%d, enabled=%d",
+            this->device_id,
+            static_cast<unsigned>(this->object_id),
+            handData.isHandTracker,
+            controllerMotion != nullptr,
+            handSkeleton != nullptr,
+            roleMatches,
+            enabled
+        );
+    }
 
     Debug(
         "%s %s: enabled: %d, ctrl: %d, hand: %d, hold: %d",

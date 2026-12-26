@@ -25,6 +25,7 @@ private:
     vr::EVRSkeletalTrackingLevel m_skeletonLevel;
 
     uint64_t m_poseTargetTimestampNs = 0;
+    uint64_t m_lastPoseDiagnosticMs = 0;
 
     // Last valid optical hand-tracking sample. Kept separately from last_pose,
     // because submit_pose() also receives invalid poses when tracking is lost.

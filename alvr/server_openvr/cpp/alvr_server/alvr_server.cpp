@@ -247,6 +247,13 @@ void* CppOpenvrEntryPoint(const char* interface_name, int* return_code) {
 bool InitializeStreaming() {
     Settings::Instance().Load();
 
+    Info(
+        "Controller registration config: controllers_enabled=%d, separate_hand_trackers=%d, controller_is_tracker=%d",
+        Settings::Instance().m_enableControllers,
+        Settings::Instance().m_useSeparateHandTrackers,
+        Settings::Instance().m_controllerIsTracker
+    );
+
     if (!g_driver_provider.devices_initialized) {
         if (!g_driver_provider.early_hmd_initialization) {
             auto hmd = new Hmd();
@@ -265,7 +272,9 @@ bool InitializeStreaming() {
                 : vr::VRSkeletalTracking_Partial;
 
             auto left_controller = new Controller(HAND_LEFT_ID, controllerSkeletonLevel);
-            if (left_controller->register_device(true)) {
+            const bool leftControllerRegistered = left_controller->register_device(true);
+            Info("Controller registration result: side=left, success=%d", leftControllerRegistered);
+            if (leftControllerRegistered) {
                 g_driver_provider.left_controller = std::unique_ptr<Controller>(left_controller);
                 g_driver_provider.tracked_devices.insert(
                     { HAND_LEFT_ID, g_driver_provider.left_controller.get() }
@@ -273,7 +282,9 @@ bool InitializeStreaming() {
             }
 
             auto right_controller = new Controller(HAND_RIGHT_ID, controllerSkeletonLevel);
-            if (right_controller->register_device(true)) {
+            const bool rightControllerRegistered = right_controller->register_device(true);
+            Info("Controller registration result: side=right, success=%d", rightControllerRegistered);
+            if (rightControllerRegistered) {
                 g_driver_provider.right_controller = std::unique_ptr<Controller>(right_controller);
                 g_driver_provider.tracked_devices.insert(
                     { HAND_RIGHT_ID, g_driver_provider.right_controller.get() }
@@ -283,7 +294,9 @@ bool InitializeStreaming() {
             if (Settings::Instance().m_useSeparateHandTrackers) {
                 auto left_hand_tracker
                     = new Controller(HAND_TRACKER_LEFT_ID, vr::VRSkeletalTracking_Full);
-                if (left_hand_tracker->register_device(true)) {
+                const bool leftHandTrackerRegistered = left_hand_tracker->register_device(true);
+                Info("Hand tracker registration result: side=left, success=%d", leftHandTrackerRegistered);
+                if (leftHandTrackerRegistered) {
                     g_driver_provider.left_hand_tracker
                         = std::unique_ptr<Controller>(left_hand_tracker);
                     g_driver_provider.tracked_devices.insert(
@@ -293,7 +306,9 @@ bool InitializeStreaming() {
 
                 auto right_hand_tracker
                     = new Controller(HAND_TRACKER_RIGHT_ID, vr::VRSkeletalTracking_Full);
-                if (right_hand_tracker->register_device(true)) {
+                const bool rightHandTrackerRegistered = right_hand_tracker->register_device(true);
+                Info("Hand tracker registration result: side=right, success=%d", rightHandTrackerRegistered);
+                if (rightHandTrackerRegistered) {
                     g_driver_provider.right_hand_tracker
                         = std::unique_ptr<Controller>(right_hand_tracker);
                     g_driver_provider.tracked_devices.insert(
