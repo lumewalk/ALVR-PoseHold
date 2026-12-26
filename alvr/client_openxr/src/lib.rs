@@ -205,6 +205,15 @@ pub fn entry_point() {
         })
         .collect();
 
+    // XR_META_touch_controller_plus is a known field in openxr's ExtensionSet,
+    // not an entry in ExtensionSet::other. Enable it explicitly when the runtime
+    // advertises support, then pass its enabled name to InteractionContext too.
+    exts.meta_touch_controller_plus = available_extensions.meta_touch_controller_plus;
+    let mut interaction_extensions = exts.other.clone();
+    if exts.meta_touch_controller_plus {
+        interaction_extensions.push(META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME.to_owned());
+    }
+
     let available_layers = xr_entry.enumerate_layers().unwrap();
     alvr_common::info!("OpenXR available layers: {available_layers:#?}");
 
@@ -282,7 +291,7 @@ pub fn entry_point() {
 
         let interaction_context = Arc::new(RwLock::new(InteractionContext::new(
             xr_session.clone(),
-            exts.other.clone(),
+            interaction_extensions.clone(),
             xr_system,
             platform,
         )));
