@@ -28,11 +28,15 @@ These behaviors have been confirmed in a Quest 3S test setup. The current diagno
 
 Do not assume that the Windows driver built for ALVR 20.14.1 is compatible with ALVR 21 nightly or other ALVR versions.
 
-## Current known issue
+## Network troubleshooting
 
-**The video stream may stop completely when transitioning from the SteamVR environment into a game.** This is a separate, unresolved streaming issue; it is not a Pose Hold feature and is not fixed by the current build.
+In one Quest 3S test setup, severe video artifacts and stream instability were observed while using wireless UDP. Switching ALVR's streaming protocol from **UDP to TCP** eliminated the artifacts in that setup.
 
-Additional client/server diagnostics have been added to help identify where the stream stops (network receive, decoder input/output, frame queue, or server send path). If you encounter this issue, please include the ALVR server log and the Android client log covering the transition into the game.
+This points to a network/UDP transport issue rather than a defect specific to the Pose Hold DLL or Android APK. However, this is a result from one setup, not proof that UDP is unreliable for all users or routers. The fork's DLL and APK were not changed to address this behavior.
+
+**Troubleshooting tip:** If you experience corrupted video, severe artifacts, or stream dropouts over Wi-Fi, try changing ALVR's streaming protocol to TCP and compare. TCP may trade some latency for more reliable delivery, so choose the protocol that works best for your network and latency requirements.
+
+If the problem persists on TCP, include the ALVR server log and Android client log from the same test session. The client/server video diagnostics in this build can help narrow down where the stream is interrupted.
 
 ## Downloads
 
